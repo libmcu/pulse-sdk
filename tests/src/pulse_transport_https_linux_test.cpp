@@ -30,6 +30,24 @@ static void on_response(const void *data, size_t datasize, void *ctx)
 	g_response_len = datasize;
 }
 
+/* base64url unpadded 문자 검증 헬퍼 함수 */
+static bool is_b64url_str(const char *s, size_t expected_len)
+{
+	if (s == NULL || strlen(s) != expected_len) {
+		return false;
+	}
+	for (size_t i = 0u; i < expected_len; i++) {
+		const char c = s[i];
+
+		if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+				|| (c >= '0' && c <= '9')
+				|| c == '-' || c == '_')) {
+			return false;
+		}
+	}
+	return true;
+}
+
 TEST_GROUP(PulseTransportHttpsLinux)
 {
 	void setup()
@@ -283,4 +301,53 @@ TEST(PulseTransportHttpsLinux, ShouldReturnMessageSizeWhenResponseBodyExceedsBuf
 
 	CHECK_EQUAL(-EMSGSIZE,
 			pulse_transport_transmit(payload, sizeof(payload), &g_report_ctx));
+}
+
+TEST(PulseTransportHttpsLinux, ShouldIncludeWellFormedProofTimestampNonceHeaders)
+{
+	/*
+	 * X-PSK-Proof  : "X-PSK-Proof: "  + 43-char base64url unpadded
+	 * X-PSK-Timestamp: "X-PSK-Timestamp: 1234"  (curl_mock에서 1234 고정 반환)
+	 * X-PSK-Nonce  : "X-PSK-Nonce: "  + 22-char base64url unpadded
+	 */
+	static const uint8_t payload[] = { 0x01 };
+	static const char proof_prefix[]     = "X-PSK-Proof: ";
+	static const char timestamp_header[] = "X-PSK-Timestamp: 1234";
+	static const char nonce_prefix[]     = "X-PSK-Nonce: ";
+	const struct curl_slist *proof_node;
+	const struct curl_slist *ts_node;
+	const struct curl_slist *nonce_node;
+	const char *proof_val;
+	const char *ts_val;
+	const char *nonce_val;
+
+	curl_mock_set_response_code(202);
+	CHECK_EQUAL(0, pulse_transport_transmit(payload, sizeof(payload),
+				&g_report_ctx));
+
+	proof_node = curl_mock_last_headers()->next->next;
+	ts_node    = proof_node->next;
+	nonce_node = ts_node->next;
+
+	/* X-PSK-Proof: 43-char base64url 값 검증 */
+	CHECK(proof_node != NULL);
+	CHECK(strncmp(proof_node->data, proof_prefix,
+				sizeof(proof_prefix) - 1u) == 0);
+	proof_val = proof_node->data + sizeof(proof_prefix) - 1u;
+	CHECK_TRUE(is_b64url_str(proof_val, PULSE_AUTH_PROOF_B64_LEN));
+	POINTERS_EQUAL(NULL, strchr(proof_node->data, '='));
+
+	/* X-PSK-Timestamp: 고정 타임스탬프 1234 검증 */
+	CHECK(ts_node != NULL);
+	STRCMP_EQUAL(timestamp_header, ts_node->data);
+	ts_val = ts_node->data + strlen("X-PSK-Timestamp: ");
+	CHECK_EQUAL('1', ts_val[0]);  /* no leading zero */
+
+	/* X-PSK-Nonce: 22-char base64url 값 검증 */
+	CHECK(nonce_node != NULL);
+	CHECK(strncmp(nonce_node->data, nonce_prefix,
+				sizeof(nonce_prefix) - 1u) == 0);
+	nonce_val = nonce_node->data + sizeof(nonce_prefix) - 1u;
+	CHECK_TRUE(is_b64url_str(nonce_val, PULSE_AUTH_NONCE_B64_LEN));
+	POINTERS_EQUAL(NULL, strchr(nonce_node->data, '='));
 }

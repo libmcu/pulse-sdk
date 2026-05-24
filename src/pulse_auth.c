@@ -10,6 +10,20 @@
 
 #include "libmcu/base64.h"
 
+static bool is_valid_base64url_segment(const char *s, size_t len)
+{
+	for (size_t i = 0u; i < len; i++) {
+		const char c = s[i];
+
+		if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+				|| (c >= '0' && c <= '9')
+				|| c == '-' || c == '_')) {
+			return false;
+		}
+	}
+	return true;
+}
+
 bool pulse_auth_parse_package(const char *token,
 		struct pulse_auth_package *package)
 {
@@ -22,7 +36,9 @@ bool pulse_auth_parse_package(const char *token,
 	}
 
 	psk = token + PULSE_CREDENTIAL_IDENTITY_LEN + 1u;
-	if (lm_base64url_decode(decoded, sizeof(decoded), token,
+	if (!is_valid_base64url_segment(token, PULSE_CREDENTIAL_IDENTITY_LEN)
+			|| !is_valid_base64url_segment(psk, PULSE_CREDENTIAL_PSK_LEN)
+			|| lm_base64url_decode(decoded, sizeof(decoded), token,
 				PULSE_CREDENTIAL_IDENTITY_LEN) != PULSE_AUTH_RAW_LEN
 			|| lm_base64url_decode(decoded, sizeof(decoded), psk,
 				PULSE_CREDENTIAL_PSK_LEN) != PULSE_AUTH_RAW_LEN) {
@@ -54,7 +70,13 @@ int pulse_auth_decode_psk(uint8_t *psk,
 int pulse_auth_base64url_encode_unpadded(char *dst, size_t dst_size,
 		const uint8_t *src, size_t src_len)
 {
-	size_t len = lm_base64url_encode(dst, dst_size, src, src_len);
+	size_t len;
+
+	if (dst == NULL || src == NULL || dst_size == 0u) {
+		return -1;
+	}
+
+	len = lm_base64url_encode(dst, dst_size, src, src_len);
 
 	if (len == 0u || len >= dst_size) {
 		return -1;

@@ -161,7 +161,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldReturnIoWhenPostFieldFails)
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -252,7 +252,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldReturnEinprogressWhenAsyncPerformIsNotYetC
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -274,7 +274,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldReturnEinprogressOnSubsequentCallWhenAsync
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -309,7 +309,7 @@ TEST(PulseTransportHttpsEspIdf,
 		.andReturnValue(handle1);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -340,7 +340,7 @@ TEST(PulseTransportHttpsEspIdf,
 		.andReturnValue(handle2);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -366,7 +366,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldCompleteAndCleanupWhenAsyncPerformSucceeds
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -422,7 +422,7 @@ TEST(PulseTransportHttpsEspIdf,
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -445,7 +445,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldReturnIoWhenServerRespondsWithFailureStatu
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -471,7 +471,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldCleanupClientWhenCancelCalledWhileInProgre
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -508,7 +508,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldResetStateAfterCancelSoNextTransmitStartsF
 		.andReturnValue(handle1);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -532,7 +532,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldResetStateAfterCancelSoNextTransmitStartsF
 		.andReturnValue(handle2);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -557,7 +557,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldReturnOkWhenStatusCodeIs200)
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -582,7 +582,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldReturnOkWhenStatusCodeIs299)
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -607,7 +607,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldReturnIoWhenStatusCodeIs199)
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -633,7 +633,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldReturnIoWhenStatusCodeIs300)
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -659,7 +659,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldMapEspTimeoutToErrnoTimeout)
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -682,7 +682,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldReturnIoWhenCleanupFailsAfterSuccess)
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -769,7 +769,7 @@ TEST(PulseTransportHttpsEspIdf,
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -814,7 +814,7 @@ TEST(PulseTransportHttpsEspIdf,
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -876,7 +876,7 @@ TEST(PulseTransportHttpsEspIdf,
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -931,7 +931,7 @@ TEST(PulseTransportHttpsEspIdf,
 		.andReturnValue(handle);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -958,7 +958,7 @@ TEST(PulseTransportHttpsEspIdf,
 		.andReturnValue(handle1);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
@@ -980,7 +980,7 @@ TEST(PulseTransportHttpsEspIdf,
 		.andReturnValue(handle2);
 	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
-	mock().expectOneCall("esp_http_client_set_header").ignoreOtherParameters()
+	mock().expectNCalls(5, "esp_http_client_set_header").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()
