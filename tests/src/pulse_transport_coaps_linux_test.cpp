@@ -18,7 +18,7 @@ static uint8_t g_response[8192];
 static size_t g_response_len;
 
 /* base64url("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA") = 32 zero bytes 임 */
-#define VALID_TOKEN	"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+#define VALID_TOKEN	"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 #define VALID_TOKEN_PSK_LEN	32u
 
 static void on_response(const void *data, size_t datasize, void *ctx)
@@ -85,17 +85,6 @@ TEST(PulseTransportCoapsLinux, ShouldReturnInvalidArgumentWhenTokenIsMissing)
 			pulse_transport_transmit(payload, sizeof(payload), &g_report_ctx));
 }
 
-TEST(PulseTransportCoapsLinux, ShouldReturnIoWhenSha256Fails)
-{
-	static const uint8_t payload[] = { 0x01 };
-
-	g_report_ctx.conf.token = VALID_TOKEN;
-	openssl_mock_set_sha256_result(0);
-
-	CHECK_EQUAL(-EIO,
-			pulse_transport_transmit(payload, sizeof(payload), &g_report_ctx));
-}
-
 TEST(PulseTransportCoapsLinux, ShouldReturnNoMemoryWhenContextCreationFails)
 {
 	static const uint8_t payload[] = { 0x01 };
@@ -143,8 +132,8 @@ TEST(PulseTransportCoapsLinux, ShouldConfigureCoapsSessionFromTokenAndPayload)
 
 	CHECK_EQUAL(0,
 			pulse_transport_transmit(payload, sizeof(payload), &g_report_ctx));
-	STRCMP_EQUAL("ingest.libmcu.org", coap_mock_last_client_sni());
-	STRCMP_EQUAL("000102030405060708090a0b0c0d0e0f",
+	STRCMP_EQUAL("rx.pulse.libmcu.org", coap_mock_last_client_sni());
+	STRCMP_EQUAL("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 			coap_mock_last_psk_identity());
 	CHECK_EQUAL((int)VALID_TOKEN_PSK_LEN, (int)coap_mock_last_psk_key_len());
 	MEMCMP_EQUAL(expected_psk, coap_mock_last_psk_key(), VALID_TOKEN_PSK_LEN);
@@ -154,8 +143,6 @@ TEST(PulseTransportCoapsLinux, ShouldConfigureCoapsSessionFromTokenAndPayload)
 	CHECK_EQUAL(4321, (int)coap_mock_last_timeout_ms());
 	CHECK_EQUAL((int)sizeof(payload), (int)coap_mock_last_payload_len());
 	MEMCMP_EQUAL(payload, coap_mock_last_payload_data(), sizeof(payload));
-	CHECK_EQUAL(strlen(VALID_TOKEN), (int)openssl_mock_last_input_len());
-	MEMCMP_EQUAL(VALID_TOKEN, openssl_mock_last_input(), strlen(VALID_TOKEN));
 	CHECK_EQUAL((int)sizeof(response), (int)g_response_len);
 	MEMCMP_EQUAL(response, g_response, sizeof(response));
 }

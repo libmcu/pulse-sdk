@@ -91,7 +91,7 @@ static bool is_required_string_valid(const char *value)
 static bool is_token_valid(const char *token)
 {
 	return is_required_string_valid(token)
-		&& strlen(token) <= PULSE_TOKEN_LEN;
+		&& pulse_auth_parse_package(token, NULL);
 }
 
 static bool is_metadata_valid(const struct pulse *pulse)

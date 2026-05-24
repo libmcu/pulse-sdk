@@ -132,6 +132,11 @@ extern "C" int64_t k_uptime_get(void)
 	return g_uptime_ms;
 }
 
+extern "C" uint64_t metrics_get_unix_timestamp(void)
+{
+	return 1234u;
+}
+
 void zephyr_socket_mock_set_addrinfo_count(size_t count)
 {
 	if (count == 0u) {

@@ -9,7 +9,7 @@
 void app_main(void)
 {
 	struct pulse conf = {
-		.token = "example-token",
+		.token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 		.serial_number = "esp32-device-1",
 		.software_version = "1.0.0",
 	};

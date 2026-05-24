@@ -228,7 +228,9 @@ function(_pulse_append_linux_transport_links srcs_var links_var)
 
 	if(NOT _https_idx EQUAL -1)
 		find_package(CURL REQUIRED)
-		list(APPEND _links CURL::libcurl)
+		find_package(PkgConfig REQUIRED)
+		pkg_check_modules(PULSE_LIBCRYPTO REQUIRED IMPORTED_TARGET libcrypto)
+		list(APPEND _links CURL::libcurl PkgConfig::PULSE_LIBCRYPTO)
 	endif()
 
 	if(NOT _coaps_idx EQUAL -1)
@@ -262,6 +264,7 @@ endfunction()
 function(pulse_collect_cmake out_srcs out_public_incs out_private_incs)
 	set(_srcs
 		${PULSE_ROOT}/src/pulse.c
+		${PULSE_ROOT}/src/pulse_auth.c
 		${PULSE_ROOT}/src/pulse_codec.c
 	)
 	set(_public_incs
@@ -334,6 +337,7 @@ endfunction()
 function(pulse_collect out_srcs out_public_incs out_private_incs)
 	set(_srcs
 		${PULSE_ROOT}/src/pulse.c
+		${PULSE_ROOT}/src/pulse_auth.c
 		${PULSE_ROOT}/src/pulse_codec.c
 	)
 	set(_public_incs
@@ -421,7 +425,7 @@ function(pulse_collect out_srcs out_public_incs out_private_incs)
 	#   - <libmcu>/modules/metrics/src/metrics.c
 	#   - <libmcu>/modules/metrics/src/metricfs.c
 	#   - <libmcu>/modules/common/src/assert.c
-	#   - <libmcu>/modules/common/src/base64.c (coaps transport only)
+	#   - <libmcu>/modules/common/src/base64.c
 	# For archive-based platforms, the build system must retain
 	if(NOT _reuse_libmcu AND
 			NOT (DEFINED CONFIG_PULSE_LIBMCU AND CONFIG_PULSE_LIBMCU) AND
@@ -432,7 +436,7 @@ function(pulse_collect out_srcs out_public_incs out_private_incs)
 			${_PULSE_LIBMCU_RESOLVED_ROOT}/modules/metrics/src/metrics.c
 			${_PULSE_LIBMCU_RESOLVED_ROOT}/modules/metrics/src/metricfs.c)
 
-		if(_transport STREQUAL "coaps")
+		if(_transport STREQUAL "coaps" OR _transport STREQUAL "https")
 			list(APPEND _srcs
 				${_PULSE_LIBMCU_RESOLVED_ROOT}/modules/common/src/base64.c)
 		endif()

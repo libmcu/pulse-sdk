@@ -16,15 +16,6 @@
 
 #include <coap3/coap.h>
 #include <esp_timer.h>
-#include <mbedtls/version.h>
-
-#if MBEDTLS_VERSION_NUMBER >= 0x04000000
-#include <psa/crypto.h>
-#else
-#include <mbedtls/sha256.h>
-#endif
-
-#include "libmcu/base64.h"
 
 #if !defined(PULSE_WARN)
 #define PULSE_WARN(...)
@@ -35,9 +26,6 @@
 
 #define COAPS_TIMEOUT_MS_DEFAULT	15000u
 #define COAPS_RESPONSE_BUFSIZE		4096u
-#define PSK_IDENTITY_HEX_LEN		32u
-#define PSK_IDENTITY_BUFSIZE		(PSK_IDENTITY_HEX_LEN + 1u)
-#define PSK_KEY_LEN			32u
 
 typedef enum {
 	STATE_IDLE,
@@ -80,55 +68,15 @@ static uint32_t get_timeout_ms(const struct pulse *conf)
 	return COAPS_TIMEOUT_MS_DEFAULT;
 }
 
-static int compute_psk_identity(char buf[static PSK_IDENTITY_BUFSIZE],
-		const char *token)
-{
-	static const char HEX[] = "0123456789abcdef";
-	uint8_t digest[32];
-	size_t i;
-
-#if MBEDTLS_VERSION_NUMBER >= 0x04000000
-	size_t digest_len;
-
-	if (psa_crypto_init() != PSA_SUCCESS) {
-		return -EIO;
-	}
-
-	if (psa_hash_compute(PSA_ALG_SHA_256,
-				(const uint8_t *)token, strlen(token),
-				digest, sizeof(digest),
-				&digest_len) != PSA_SUCCESS) {
-		return -EIO;
-	}
-
-	if (digest_len != sizeof(digest)) {
-		return -EIO;
-	}
-#else
-	if (mbedtls_sha256((const unsigned char *)token, strlen(token),
-				digest, 0) != 0) {
-		return -EIO;
-	}
-#endif
-
-	for (i = 0u; i < PSK_IDENTITY_HEX_LEN / 2u; i++) {
-		buf[i * 2u]       = HEX[(digest[i] >> 4) & 0x0fu];
-		buf[i * 2u + 1u]  = HEX[digest[i] & 0x0fu];
-	}
-	buf[PSK_IDENTITY_HEX_LEN] = '\0';
-
-	return 0;
-}
-
 static void fill_psk_config(coap_dtls_cpsk_t *psk,
-		const char *identity,
+		const char *identity, size_t identity_len,
 		const uint8_t *psk_key, size_t psk_key_len)
 {
 	memset(psk, 0, sizeof(*psk));
 	psk->version = COAP_DTLS_CPSK_SETUP_VERSION;
 	psk->client_sni = PULSE_INGEST_HOST;
 	psk->psk_info.identity.s = (const uint8_t *)identity;
-	psk->psk_info.identity.length = strlen(identity);
+	psk->psk_info.identity.length = identity_len;
 	psk->psk_info.key.s = psk_key;
 	psk->psk_info.key.length = psk_key_len;
 }
@@ -294,8 +242,8 @@ static int start_session(coaps_session_t *s, const void *data, size_t datasize,
 		const struct pulse_report_ctx *rctx)
 {
 	const struct pulse *conf = &rctx->conf;
-	char psk_id[PSK_IDENTITY_BUFSIZE];
-	uint8_t psk_key[PSK_KEY_LEN];
+	struct pulse_auth_package auth;
+	uint8_t psk_key[PULSE_AUTH_RAW_LEN];
 	coap_dtls_cpsk_t psk;
 	coap_addr_info_t *addr = NULL;
 	coap_pdu_t *pdu = NULL;
@@ -306,14 +254,8 @@ static int start_session(coaps_session_t *s, const void *data, size_t datasize,
 	s->ex.response = &s->response;
 	s->rctx = rctx;
 
-	ret = compute_psk_identity(psk_id, conf->token);
-	if (ret != 0) {
-		PULSE_ERROR("psk identity failed: err=%d", ret);
-		goto fail;
-	}
-
-	if (lm_base64url_decode(psk_key, sizeof(psk_key),
-			conf->token, strlen(conf->token)) != PSK_KEY_LEN) {
+	if (!pulse_auth_parse_package(conf->token, &auth)
+			|| pulse_auth_decode_psk(psk_key, &auth) != 0) {
 		PULSE_ERROR("psk decode failed: err=%d", -EINVAL);
 		ret = -EINVAL;
 		goto fail;
@@ -332,7 +274,8 @@ static int start_session(coaps_session_t *s, const void *data, size_t datasize,
 		goto fail;
 	}
 
-	fill_psk_config(&psk, psk_id, psk_key, sizeof(psk_key));
+	fill_psk_config(&psk, auth.identity, auth.identity_len,
+			psk_key, sizeof(psk_key));
 	s->session = coap_new_client_session_psk2(s->ctx, NULL, &addr->addr,
 			COAP_PROTO_DTLS, &psk);
 	coap_free_address_info(addr);

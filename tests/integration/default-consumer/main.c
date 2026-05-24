@@ -24,7 +24,7 @@ int main(void)
 		.max_jitter_ms = 200,
 	};
 	struct pulse pulse = {
-		.token = "1234567890123456789012345678901234567890123",
+		.token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 		.serial_number = "device-1",
 		.software_version = "1.0.0",
 	};

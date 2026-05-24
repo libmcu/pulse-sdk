@@ -15,7 +15,9 @@
 #include <zephyr/net/http/client.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net/tls_credentials.h>
+#include <psa/crypto.h>
 
+#include "libmcu/metrics.h"
 #include "pulse/pulse.h"
 #include "pulse/pulse_internal.h"
 
@@ -28,10 +30,12 @@
 
 #define PULSE_HTTPS_TIMEOUT_MS		60000U
 #define PULSE_HTTPS_BUFFER_SIZE		4096U
-#define PULSE_HTTPS_CONTENT_TYPE	"application/cbor"
 #define PULSE_HTTPS_PORT		"443"
-#define PULSE_HTTPS_AUTH_HEADER_SIZE	256U
-#define PULSE_HTTPS_MAX_HEADERS		3U
+#define PULSE_HTTPS_IDENTITY_HEADER_SIZE	64U
+#define PULSE_HTTPS_PROOF_HEADER_SIZE		64U
+#define PULSE_HTTPS_TIMESTAMP_HEADER_SIZE	48U
+#define PULSE_HTTPS_NONCE_HEADER_SIZE		48U
+#define PULSE_HTTPS_MAX_HEADERS		6U
 
 typedef struct {
 	uint8_t data[PULSE_HTTPS_BUFFER_SIZE];
@@ -43,7 +47,10 @@ typedef struct {
 } response_buffer_t;
 
 typedef struct {
-	char auth_header[PULSE_HTTPS_AUTH_HEADER_SIZE];
+	char identity_header[PULSE_HTTPS_IDENTITY_HEADER_SIZE];
+	char proof_header[PULSE_HTTPS_PROOF_HEADER_SIZE];
+	char timestamp_header[PULSE_HTTPS_TIMESTAMP_HEADER_SIZE];
+	char nonce_header[PULSE_HTTPS_NONCE_HEADER_SIZE];
 	const char *fields[PULSE_HTTPS_MAX_HEADERS];
 } request_headers_t;
 
@@ -219,22 +226,125 @@ static void init_request_headers(request_headers_t *headers)
 	headers->fields[0] = "Content-Type: " PULSE_HTTPS_CONTENT_TYPE "\r\n";
 }
 
-static int build_auth_header(request_headers_t *headers, const struct pulse *conf)
+static int hash_once(const uint8_t *data, size_t len,
+		uint8_t out[static PULSE_AUTH_RAW_LEN])
 {
-	if (conf == NULL || conf->token == NULL) {
-		headers->fields[1] = NULL;
-		headers->fields[2] = NULL;
-		return 0;
+	size_t out_len = 0u;
+
+	if (psa_crypto_init() != PSA_SUCCESS) {
+		return -EIO;
 	}
 
-	const int n = snprintf(headers->auth_header, sizeof(headers->auth_header),
-			"Authorization: Bearer %s\r\n", conf->token);
-	if (n <= 0 || (size_t)n >= sizeof(headers->auth_header)) {
+	if (psa_hash_compute(PSA_ALG_SHA_256, data, len, out,
+				PULSE_AUTH_RAW_LEN, &out_len) != PSA_SUCCESS) {
+		return -EIO;
+	}
+
+	return out_len == PULSE_AUTH_RAW_LEN ? 0 : -EIO;
+}
+
+static int hmac_sha256(uint8_t out[static PULSE_AUTH_RAW_LEN],
+		const uint8_t key[static PULSE_AUTH_RAW_LEN],
+		const uint8_t *data, size_t len)
+{
+	uint8_t inner[64u + PULSE_AUTH_PROOF_INPUT_BUFSIZE];
+	uint8_t outer[64u + PULSE_AUTH_RAW_LEN];
+	uint8_t digest[PULSE_AUTH_RAW_LEN];
+
+	if (data == NULL || len > PULSE_AUTH_PROOF_INPUT_BUFSIZE) {
+		return -EINVAL;
+	}
+
+	memset(inner, 0x36, 64u);
+	memset(outer, 0x5c, 64u);
+	for (size_t i = 0u; i < PULSE_AUTH_RAW_LEN; i++) {
+		inner[i] ^= key[i];
+		outer[i] ^= key[i];
+	}
+	memcpy(inner + 64u, data, len);
+
+	if (hash_once(inner, 64u + len, digest) != 0) {
+		return -EIO;
+	}
+	memcpy(outer + 64u, digest, sizeof(digest));
+
+	return hash_once(outer, sizeof(outer), out);
+}
+
+static int build_auth_header(request_headers_t *headers, const struct pulse *conf)
+{
+	struct pulse_auth_package package;
+	uint8_t psk[PULSE_AUTH_RAW_LEN];
+	uint8_t nonce[PULSE_AUTH_NONCE_RAW_LEN];
+	uint8_t proof[PULSE_AUTH_RAW_LEN];
+	char identity[PULSE_CREDENTIAL_IDENTITY_LEN + 1u];
+	char nonce_b64[PULSE_AUTH_NONCE_B64_LEN + 3u];
+	char proof_b64[PULSE_AUTH_PROOF_B64_LEN + 3u];
+	char timestamp[PULSE_AUTH_TIMESTAMP_BUFSIZE];
+	char proof_input[PULSE_AUTH_PROOF_INPUT_BUFSIZE];
+	int proof_input_len;
+
+	if (conf == NULL || conf->token == NULL) {
+		return -EINVAL;
+	}
+
+	if (!pulse_auth_parse_package(conf->token, &package)
+			|| pulse_auth_decode_psk(psk, &package) != 0) {
+		return -EINVAL;
+	}
+	if (psa_crypto_init() != PSA_SUCCESS
+			|| psa_generate_random(nonce, sizeof(nonce)) != PSA_SUCCESS) {
+		return -EIO;
+	}
+	if (pulse_auth_base64url_encode_unpadded(nonce_b64, sizeof(nonce_b64),
+				nonce, sizeof(nonce)) != (int)PULSE_AUTH_NONCE_B64_LEN) {
+		return -EOVERFLOW;
+	}
+	if (pulse_auth_format_u64(timestamp, sizeof(timestamp),
+				metrics_get_unix_timestamp()) < 0) {
+		return -EOVERFLOW;
+	}
+	proof_input_len = pulse_auth_build_https_proof_input(proof_input,
+			sizeof(proof_input), timestamp, nonce_b64);
+	if (proof_input_len < 0 || hmac_sha256(proof, psk,
+				(const uint8_t *)proof_input,
+				(size_t)proof_input_len) != 0) {
+		return -EIO;
+	}
+	if (pulse_auth_base64url_encode_unpadded(proof_b64, sizeof(proof_b64),
+				proof, sizeof(proof)) != (int)PULSE_AUTH_PROOF_B64_LEN) {
 		return -EOVERFLOW;
 	}
 
-	headers->fields[1] = headers->auth_header;
-	headers->fields[2] = NULL;
+	memcpy(identity, package.identity, package.identity_len);
+	identity[package.identity_len] = '\0';
+
+	if (snprintf(headers->identity_header, sizeof(headers->identity_header),
+				"X-PSK-Identity: %s\r\n", identity)
+			>= (int)sizeof(headers->identity_header)) {
+		return -EOVERFLOW;
+	}
+	if (snprintf(headers->proof_header, sizeof(headers->proof_header),
+				"X-PSK-Proof: %s\r\n", proof_b64)
+			>= (int)sizeof(headers->proof_header)) {
+		return -EOVERFLOW;
+	}
+	if (snprintf(headers->timestamp_header, sizeof(headers->timestamp_header),
+				"X-PSK-Timestamp: %s\r\n", timestamp)
+			>= (int)sizeof(headers->timestamp_header)) {
+		return -EOVERFLOW;
+	}
+	if (snprintf(headers->nonce_header, sizeof(headers->nonce_header),
+				"X-PSK-Nonce: %s\r\n", nonce_b64)
+			>= (int)sizeof(headers->nonce_header)) {
+		return -EOVERFLOW;
+	}
+
+	headers->fields[1] = headers->identity_header;
+	headers->fields[2] = headers->proof_header;
+	headers->fields[3] = headers->timestamp_header;
+	headers->fields[4] = headers->nonce_header;
+	headers->fields[5] = NULL;
 
 	return 0;
 }

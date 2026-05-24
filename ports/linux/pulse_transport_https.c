@@ -8,6 +8,7 @@
 #include "pulse/pulse_internal.h"
 
 #include <curl/curl.h>
+#include <openssl/sha.h>
 
 #include <errno.h>
 #include <pthread.h>
@@ -18,10 +19,17 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+#include "libmcu/metrics.h"
 
 #define PULSE_HTTPS_TIMEOUT_MS		60000L
 #define PULSE_HTTPS_BUFFER_SIZE		4096U
-#define PULSE_HTTPS_AUTH_HEADER_SIZE	256U
+#define PULSE_HTTPS_IDENTITY_HEADER_SIZE	64U
+#define PULSE_HTTPS_PROOF_HEADER_SIZE		64U
+#define PULSE_HTTPS_TIMESTAMP_HEADER_SIZE	48U
+#define PULSE_HTTPS_NONCE_HEADER_SIZE		48U
 
 typedef struct {
 	uint8_t data[PULSE_HTTPS_BUFFER_SIZE];
@@ -30,9 +38,62 @@ typedef struct {
 } response_buffer_t;
 
 typedef struct {
-	char auth_header[PULSE_HTTPS_AUTH_HEADER_SIZE];
+	char identity_header[PULSE_HTTPS_IDENTITY_HEADER_SIZE];
+	char proof_header[PULSE_HTTPS_PROOF_HEADER_SIZE];
+	char timestamp_header[PULSE_HTTPS_TIMESTAMP_HEADER_SIZE];
+	char nonce_header[PULSE_HTTPS_NONCE_HEADER_SIZE];
 	struct curl_slist *list;
 } request_headers_t;
+
+static int fill_random(uint8_t *buf, size_t len)
+{
+	int fd = open("/dev/urandom", O_RDONLY);
+	size_t off = 0u;
+
+	if (fd < 0) {
+		return -EIO;
+	}
+
+	while (off < len) {
+		ssize_t n = read(fd, buf + off, len - off);
+		if (n <= 0) {
+			(void)close(fd);
+			return -EIO;
+		}
+		off += (size_t)n;
+	}
+
+	(void)close(fd);
+	return 0;
+}
+
+static int hmac_sha256(uint8_t out[static PULSE_AUTH_RAW_LEN],
+		const uint8_t key[static PULSE_AUTH_RAW_LEN],
+		const uint8_t *data, size_t len)
+{
+	uint8_t inner[64u + PULSE_AUTH_PROOF_INPUT_BUFSIZE];
+	uint8_t outer[64u + PULSE_AUTH_RAW_LEN];
+	uint8_t digest[PULSE_AUTH_RAW_LEN];
+
+	if (data == NULL || len > PULSE_AUTH_PROOF_INPUT_BUFSIZE) {
+		return -EINVAL;
+	}
+
+	memset(inner, 0x36, 64u);
+	memset(outer, 0x5c, 64u);
+	for (size_t i = 0u; i < PULSE_AUTH_RAW_LEN; i++) {
+		inner[i] ^= key[i];
+		outer[i] ^= key[i];
+	}
+	memcpy(inner + 64u, data, len);
+
+	if (SHA256(inner, 64u + len, digest) == NULL) {
+		return -EIO;
+	}
+	memcpy(outer + 64u, digest, sizeof(digest));
+
+	return SHA256(outer, sizeof(outer), out) != NULL ? 0 : -EIO;
+}
 
 static pthread_mutex_t curl_global_lock = PTHREAD_MUTEX_INITIALIZER;
 static unsigned int curl_global_refcount;
@@ -150,28 +211,105 @@ static int append_header(request_headers_t *headers, const char *data)
 	return 0;
 }
 
+static int build_auth_headers(request_headers_t *headers, const struct pulse *conf)
+{
+	struct pulse_auth_package package;
+	uint8_t psk[PULSE_AUTH_RAW_LEN];
+	uint8_t nonce[PULSE_AUTH_NONCE_RAW_LEN];
+	uint8_t proof[PULSE_AUTH_RAW_LEN];
+	char identity[PULSE_CREDENTIAL_IDENTITY_LEN + 1u];
+	char nonce_b64[PULSE_AUTH_NONCE_B64_LEN + 3u];
+	char proof_b64[PULSE_AUTH_PROOF_B64_LEN + 3u];
+	char timestamp[PULSE_AUTH_TIMESTAMP_BUFSIZE];
+	char proof_input[PULSE_AUTH_PROOF_INPUT_BUFSIZE];
+	int n;
+	int ret;
+
+	if (conf == NULL || conf->token == NULL) {
+		return -EINVAL;
+	}
+
+	if (!pulse_auth_parse_package(conf->token, &package)
+			|| pulse_auth_decode_psk(psk, &package) != 0) {
+		return -EINVAL;
+	}
+
+	memcpy(identity, package.identity, package.identity_len);
+	identity[package.identity_len] = '\0';
+
+	ret = fill_random(nonce, sizeof(nonce));
+	if (ret < 0) {
+		return ret;
+	}
+	if (pulse_auth_base64url_encode_unpadded(nonce_b64, sizeof(nonce_b64),
+				nonce, sizeof(nonce)) != (int)PULSE_AUTH_NONCE_B64_LEN) {
+		return -EOVERFLOW;
+	}
+	if (pulse_auth_format_u64(timestamp, sizeof(timestamp),
+				metrics_get_unix_timestamp()) < 0) {
+		return -EOVERFLOW;
+	}
+	n = pulse_auth_build_https_proof_input(proof_input, sizeof(proof_input),
+			timestamp, nonce_b64);
+	if (n < 0) {
+		return -EOVERFLOW;
+	}
+	ret = hmac_sha256(proof, psk, (const uint8_t *)proof_input, (size_t)n);
+	if (ret < 0) {
+		return ret;
+	}
+	if (pulse_auth_base64url_encode_unpadded(proof_b64, sizeof(proof_b64),
+				proof, sizeof(proof)) != (int)PULSE_AUTH_PROOF_B64_LEN) {
+		return -EOVERFLOW;
+	}
+
+	if (snprintf(headers->identity_header, sizeof(headers->identity_header),
+				"X-PSK-Identity: %s", identity)
+			>= (int)sizeof(headers->identity_header)) {
+		return -EOVERFLOW;
+	}
+	if (snprintf(headers->proof_header, sizeof(headers->proof_header),
+				"X-PSK-Proof: %s", proof_b64)
+			>= (int)sizeof(headers->proof_header)) {
+		return -EOVERFLOW;
+	}
+	if (snprintf(headers->timestamp_header, sizeof(headers->timestamp_header),
+				"X-PSK-Timestamp: %s", timestamp)
+			>= (int)sizeof(headers->timestamp_header)) {
+		return -EOVERFLOW;
+	}
+	if (snprintf(headers->nonce_header, sizeof(headers->nonce_header),
+				"X-PSK-Nonce: %s", nonce_b64)
+			>= (int)sizeof(headers->nonce_header)) {
+		return -EOVERFLOW;
+	}
+
+	ret = append_header(headers, headers->identity_header);
+	if (ret == 0) {
+		ret = append_header(headers, headers->proof_header);
+	}
+	if (ret == 0) {
+		ret = append_header(headers, headers->timestamp_header);
+	}
+	if (ret == 0) {
+		ret = append_header(headers, headers->nonce_header);
+	}
+
+	return ret;
+}
+
 static int build_headers(request_headers_t *headers, const struct pulse *conf)
 {
 	int ret;
 
 	memset(headers, 0, sizeof(*headers));
 
-	ret = append_header(headers, "Content-Type: application/cbor");
+	ret = append_header(headers, "Content-Type: " PULSE_HTTPS_CONTENT_TYPE);
 	if (ret < 0) {
 		return ret;
 	}
 
-	if (conf == NULL || conf->token == NULL) {
-		return 0;
-	}
-
-	if (snprintf(headers->auth_header, sizeof(headers->auth_header),
-				"Authorization: Bearer %s", conf->token)
-			>= (int)sizeof(headers->auth_header)) {
-		return -EOVERFLOW;
-	}
-
-	return append_header(headers, headers->auth_header);
+	return build_auth_headers(headers, conf);
 }
 
 static void release_headers(request_headers_t *headers)

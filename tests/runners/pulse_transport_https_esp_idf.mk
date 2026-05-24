@@ -8,12 +8,15 @@ endif
 
 SRC_FILES = \
 	../ports/esp-idf/pulse_transport_https.c \
+	../src/pulse_auth.c \
+	$(LIBMCU_ROOT)/modules/common/src/base64.c \
 
 TEST_SRC_FILES = \
 	src/pulse_transport_https_esp_idf_test.cpp \
 	src/test_all.cpp \
 	mocks/esp_timer_mock.cpp \
 	mocks/esp_http_client_mock.cpp \
+	mocks/psa_crypto_mock.cpp \
 
 INCLUDE_DIRS = \
 	$(CPPUTEST_HOME)/include \

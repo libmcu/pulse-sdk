@@ -14,8 +14,10 @@
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_timer.h"
+#include <psa/crypto.h>
 
 #include "libmcu/metrics_overrides.h"
+#include "libmcu/metrics.h"
 #include "pulse/pulse.h"
 #include "pulse/pulse_internal.h"
 
@@ -28,7 +30,6 @@
 
 #define PULSE_HTTPS_TIMEOUT_MS		60000
 #define PULSE_HTTPS_BUFFER_SIZE		4096
-#define PULSE_HTTPS_CONTENT_TYPE	"application/cbor"
 
 typedef enum {
 	STATE_IDLE,
@@ -94,6 +95,10 @@ static int map_esp_error(esp_err_t err)
 		return -EAGAIN;
 	}
 
+	if (err == ESP_ERR_INVALID_ARG) {
+		return -EINVAL;
+	}
+
 	return -EIO;
 }
 
@@ -115,17 +120,112 @@ static esp_http_client_handle_t create_client(response_buf_t *rb,
 	return esp_http_client_init(&config);
 }
 
-static esp_err_t set_auth_header(esp_http_client_handle_t client,
-		const char *token)
+static int hash_once(const uint8_t *data, size_t len,
+		uint8_t out[static PULSE_AUTH_RAW_LEN])
 {
-	char auth[256];
-	int n = snprintf(auth, sizeof(auth), "Bearer %s", token);
+	size_t out_len = 0u;
 
-	if (n <= 0 || (size_t)n >= sizeof(auth)) {
+	if (psa_crypto_init() != PSA_SUCCESS) {
+		return -EIO;
+	}
+
+	if (psa_hash_compute(PSA_ALG_SHA_256, data, len, out,
+				PULSE_AUTH_RAW_LEN, &out_len) != PSA_SUCCESS) {
+		return -EIO;
+	}
+
+	return out_len == PULSE_AUTH_RAW_LEN ? 0 : -EIO;
+}
+
+static int hmac_sha256(uint8_t out[static PULSE_AUTH_RAW_LEN],
+		const uint8_t key[static PULSE_AUTH_RAW_LEN],
+		const uint8_t *data, size_t len)
+{
+	uint8_t inner[64u + PULSE_AUTH_PROOF_INPUT_BUFSIZE];
+	uint8_t outer[64u + PULSE_AUTH_RAW_LEN];
+	uint8_t digest[PULSE_AUTH_RAW_LEN];
+
+	if (data == NULL || len > PULSE_AUTH_PROOF_INPUT_BUFSIZE) {
+		return -EINVAL;
+	}
+
+	memset(inner, 0x36, 64u);
+	memset(outer, 0x5c, 64u);
+	for (size_t i = 0u; i < PULSE_AUTH_RAW_LEN; i++) {
+		inner[i] ^= key[i];
+		outer[i] ^= key[i];
+	}
+	memcpy(inner + 64u, data, len);
+
+	if (hash_once(inner, 64u + len, digest) != 0) {
+		return -EIO;
+	}
+	memcpy(outer + 64u, digest, sizeof(digest));
+
+	return hash_once(outer, sizeof(outer), out);
+}
+
+static esp_err_t set_psk_headers(esp_http_client_handle_t client,
+		const struct pulse *conf)
+{
+	struct pulse_auth_package package;
+	uint8_t psk[PULSE_AUTH_RAW_LEN];
+	uint8_t nonce[PULSE_AUTH_NONCE_RAW_LEN];
+	uint8_t proof[PULSE_AUTH_RAW_LEN];
+	char identity[PULSE_CREDENTIAL_IDENTITY_LEN + 1u];
+	char nonce_b64[PULSE_AUTH_NONCE_B64_LEN + 3u];
+	char proof_b64[PULSE_AUTH_PROOF_B64_LEN + 3u];
+	char timestamp[PULSE_AUTH_TIMESTAMP_BUFSIZE];
+	char proof_input[PULSE_AUTH_PROOF_INPUT_BUFSIZE];
+	int proof_input_len;
+
+	if (conf == NULL || conf->token == NULL) {
+		return ESP_ERR_INVALID_ARG;
+	}
+
+	if (!pulse_auth_parse_package(conf->token, &package)
+			|| pulse_auth_decode_psk(psk, &package) != 0) {
+		return ESP_ERR_INVALID_ARG;
+	}
+
+	if (psa_crypto_init() != PSA_SUCCESS
+			|| psa_generate_random(nonce, sizeof(nonce)) != PSA_SUCCESS) {
+		return ESP_FAIL;
+	}
+	if (pulse_auth_base64url_encode_unpadded(nonce_b64, sizeof(nonce_b64),
+				nonce, sizeof(nonce)) != (int)PULSE_AUTH_NONCE_B64_LEN) {
+		return ESP_FAIL;
+	}
+	if (pulse_auth_format_u64(timestamp, sizeof(timestamp),
+				metrics_get_unix_timestamp()) < 0) {
+		return ESP_FAIL;
+	}
+	proof_input_len = pulse_auth_build_https_proof_input(proof_input,
+			sizeof(proof_input), timestamp, nonce_b64);
+	if (proof_input_len < 0 || hmac_sha256(proof, psk,
+				(const uint8_t *)proof_input,
+				(size_t)proof_input_len) != 0) {
+		return ESP_FAIL;
+	}
+	if (pulse_auth_base64url_encode_unpadded(proof_b64, sizeof(proof_b64),
+				proof, sizeof(proof)) != (int)PULSE_AUTH_PROOF_B64_LEN) {
 		return ESP_FAIL;
 	}
 
-	return esp_http_client_set_header(client, "Authorization", auth);
+	memcpy(identity, package.identity, package.identity_len);
+	identity[package.identity_len] = '\0';
+
+	if (esp_http_client_set_header(client, "X-PSK-Identity", identity) != ESP_OK) {
+		return ESP_FAIL;
+	}
+	if (esp_http_client_set_header(client, "X-PSK-Proof", proof_b64) != ESP_OK) {
+		return ESP_FAIL;
+	}
+	if (esp_http_client_set_header(client, "X-PSK-Timestamp", timestamp)
+			!= ESP_OK) {
+		return ESP_FAIL;
+	}
+	return esp_http_client_set_header(client, "X-PSK-Nonce", nonce_b64);
 }
 
 static esp_err_t configure_request(esp_http_client_handle_t client,
@@ -144,11 +244,9 @@ static esp_err_t configure_request(esp_http_client_handle_t client,
 		return err;
 	}
 
-	if (conf != NULL && conf->token != NULL) {
-		err = set_auth_header(client, conf->token);
-		if (err != ESP_OK) {
-			return err;
-		}
+	err = set_psk_headers(client, conf);
+	if (err != ESP_OK) {
+		return err;
 	}
 
 	return esp_http_client_set_post_field(client, (const char *)data,

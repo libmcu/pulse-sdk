@@ -10,7 +10,6 @@
 #include <netdb.h>
 
 #include <coap3/coap.h>
-#include <openssl/sha.h>
 #include <openssl/ssl.h>
 
 #include <errno.h>
@@ -21,13 +20,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "libmcu/base64.h"
-
 #define PULSE_COAPS_TIMEOUT_MS		15000u
 #define PULSE_COAPS_BUFFER_SIZE		4096u
-#define PULSE_PSK_IDENTITY_LEN		32u
-#define PULSE_PSK_IDENTITY_BUFSIZE	(PULSE_PSK_IDENTITY_LEN + 1u)
-#define PULSE_PSK_KEY_LEN		32u
 
 typedef struct {
 	uint8_t data[PULSE_COAPS_BUFFER_SIZE];
@@ -75,47 +69,6 @@ static void deliver_response(const response_buffer_t *response,
 		ctx->on_response(response->data, response->len,
 				ctx->response_ctx);
 	}
-}
-
-static int compute_psk_identity(char *identity, size_t identity_size,
-		const char *token)
-{
-	static const char hex[] = "0123456789abcdef";
-	unsigned char digest[SHA256_DIGEST_LENGTH];
-	size_t i;
-
-	if (identity == NULL || token == NULL
-			|| identity_size < PULSE_PSK_IDENTITY_BUFSIZE) {
-		return -EINVAL;
-	}
-
-	if (SHA256((const unsigned char *)token, strlen(token), digest)
-			== NULL) {
-		return -EIO;
-	}
-
-	for (i = 0u; i < PULSE_PSK_IDENTITY_LEN / 2u; i++) {
-		identity[(i * 2u) + 0u] = hex[(digest[i] >> 4) & 0x0f];
-		identity[(i * 2u) + 1u] = hex[digest[i] & 0x0f];
-	}
-	identity[PULSE_PSK_IDENTITY_LEN] = '\0';
-
-	return 0;
-}
-
-static int decode_psk_key(uint8_t *psk_key, size_t psk_key_size,
-		const char *token)
-{
-	if (psk_key == NULL || token == NULL || psk_key_size < PULSE_PSK_KEY_LEN) {
-		return -EINVAL;
-	}
-
-	if (lm_base64url_decode(psk_key, psk_key_size, token, strlen(token))
-			!= PULSE_PSK_KEY_LEN) {
-		return -EINVAL;
-	}
-
-	return 0;
 }
 
 /* OpenSSL 3.x 기본 Security Level 1이 PSK cipher suite를 차단하므로
@@ -437,8 +390,8 @@ int pulse_transport_transmit(const void *data, size_t datasize,
 	response_buffer_t response;
 	coap_pdu_code_t response_code = 0;
 	coap_dtls_cpsk_t psk;
-	char psk_identity[PULSE_PSK_IDENTITY_BUFSIZE];
-	uint8_t psk_key[PULSE_PSK_KEY_LEN];
+	struct pulse_auth_package auth;
+	uint8_t psk_key[PULSE_AUTH_RAW_LEN];
 	int ret;
 	int send_result;
 
@@ -462,16 +415,10 @@ int pulse_transport_transmit(const void *data, size_t datasize,
 		return -ENOTSUP;
 	}
 
-	ret = compute_psk_identity(psk_identity, sizeof(psk_identity), conf->token);
-	if (ret < 0) {
-		transport_debug("failed to derive DTLS PSK identity");
-		return ret;
-	}
-
-	ret = decode_psk_key(psk_key, sizeof(psk_key), conf->token);
-	if (ret < 0) {
+	if (!pulse_auth_parse_package(conf->token, &auth)
+			|| pulse_auth_decode_psk(psk_key, &auth) != 0) {
 		transport_debug("failed to decode DTLS PSK key from token");
-		return ret;
+		return -EINVAL;
 	}
 
 	coap_startup();
@@ -492,8 +439,8 @@ int pulse_transport_transmit(const void *data, size_t datasize,
 	memset(&psk, 0, sizeof(psk));
 	psk.version = COAP_DTLS_CPSK_SETUP_VERSION;
 	psk.client_sni = PULSE_INGEST_HOST;
-	psk.psk_info.identity.s = (const uint8_t *)psk_identity;
-	psk.psk_info.identity.length = strlen(psk_identity);
+	psk.psk_info.identity.s = (const uint8_t *)auth.identity;
+	psk.psk_info.identity.length = auth.identity_len;
 	psk.psk_info.key.s = psk_key;
 	psk.psk_info.key.length = sizeof(psk_key);
 

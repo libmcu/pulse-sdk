@@ -157,6 +157,11 @@ extern "C" const char *curl_mock_last_url(void)
 	return g_state.url;
 }
 
+extern "C" uint64_t metrics_get_unix_timestamp(void)
+{
+	return 1234u;
+}
+
 extern "C" long curl_mock_last_timeout_ms(void)
 {
 	return g_state.timeout_ms;

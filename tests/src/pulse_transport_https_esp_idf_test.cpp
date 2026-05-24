@@ -15,6 +15,8 @@ extern "C" {
 #include "pulse/pulse_internal.h"
 }
 
+#define VALID_TOKEN "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
 static struct pulse_report_ctx g_report_ctx;
 
 TEST_GROUP(PulseTransportHttpsEspIdf)
@@ -27,6 +29,7 @@ TEST_GROUP(PulseTransportHttpsEspIdf)
 		esp_timer_mock_reset();
 		esp_http_client_mock_reset_inject();
 		mock().ignoreOtherCalls();
+		g_report_ctx.conf.token = VALID_TOKEN;
 		pulse_transport_cancel();
 		mock().clear();
 	}
@@ -77,7 +80,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldInitClientWithAsyncAndEventHandler)
 	g_report_ctx.conf.async_transport = true;
 
 	mock().expectOneCall("esp_http_client_init")
-		.withStringParameter("url", "https://ingest.libmcu.org/v1")
+		.withStringParameter("url", "https://rx.pulse.libmcu.org/v1")
 		.withParameter("timeout_ms", 60000)
 		.withParameter("buffer_size", 4096)
 		.withParameter("buffer_size_tx", 4096)
@@ -100,7 +103,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldInitClientWithConfiguredTransmitTimeout)
 	g_report_ctx.conf.transmit_timeout_ms = 1234u;
 
 	mock().expectOneCall("esp_http_client_init")
-		.withStringParameter("url", "https://ingest.libmcu.org/v1")
+		.withStringParameter("url", "https://rx.pulse.libmcu.org/v1")
 		.withParameter("timeout_ms", 1234)
 		.withParameter("buffer_size", 4096)
 		.withParameter("buffer_size_tx", 4096)
@@ -170,10 +173,30 @@ TEST(PulseTransportHttpsEspIdf, ShouldReturnIoWhenPostFieldFails)
 			pulse_transport_transmit(payload, sizeof(payload), &g_report_ctx));
 }
 
-TEST(PulseTransportHttpsEspIdf, ShouldReturnIoWhenAuthorizationHeaderFails)
+TEST(PulseTransportHttpsEspIdf, ShouldReturnInvalidArgumentWhenTokenMissing)
 {
 	static const uint8_t payload[] = { 0x01 };
-	g_report_ctx.conf.token = "mytoken";
+	void *handle = (void *)0x1234;
+
+	g_report_ctx.conf.token = NULL;
+
+	mock().expectOneCall("esp_http_client_init").ignoreOtherParameters()
+		.andReturnValue(handle);
+	mock().expectOneCall("esp_http_client_set_method").ignoreOtherParameters()
+		.andReturnValue((int)ESP_OK);
+	mock().expectOneCall("esp_http_client_set_header")
+		.withStringParameter("key", "Content-Type")
+		.ignoreOtherParameters()
+		.andReturnValue((int)ESP_OK);
+	mock().expectOneCall("esp_http_client_cleanup").ignoreOtherParameters()
+		.andReturnValue((int)ESP_OK);
+
+	CHECK_EQUAL(-EINVAL, pulse_transport_transmit(payload, sizeof(payload), &g_report_ctx));
+}
+
+TEST(PulseTransportHttpsEspIdf, ShouldReturnIoWhenPskIdentityHeaderFails)
+{
+	static const uint8_t payload[] = { 0x01 };
 	void *handle = (void *)0x1234;
 
 	mock().expectOneCall("esp_http_client_init").ignoreOtherParameters()
@@ -185,7 +208,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldReturnIoWhenAuthorizationHeaderFails)
 		.ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_header")
-		.withStringParameter("key", "Authorization")
+		.withStringParameter("key", "X-PSK-Identity")
 		.ignoreOtherParameters()
 		.andReturnValue((int)ESP_FAIL);
 	mock().expectOneCall("esp_http_client_cleanup").ignoreOtherParameters()
@@ -194,7 +217,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldReturnIoWhenAuthorizationHeaderFails)
 	CHECK_EQUAL(-EIO, pulse_transport_transmit(payload, sizeof(payload), &g_report_ctx));
 }
 
-TEST(PulseTransportHttpsEspIdf, ShouldReturnIoWhenTokenTooLongToFitAuthHeader)
+TEST(PulseTransportHttpsEspIdf, ShouldReturnInvalidArgumentWhenTokenTooLong)
 {
 	static const uint8_t payload[] = { 0x01 };
 	static char long_token[250];
@@ -215,7 +238,7 @@ TEST(PulseTransportHttpsEspIdf, ShouldReturnIoWhenTokenTooLongToFitAuthHeader)
 	mock().expectOneCall("esp_http_client_cleanup").ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 
-	CHECK_EQUAL(-EIO,
+	CHECK_EQUAL(-EINVAL,
 			pulse_transport_transmit(payload, sizeof(payload), &g_report_ctx));
 }
 
@@ -375,7 +398,7 @@ TEST(PulseTransportHttpsEspIdf,
 	void *handle = (void *)0x1234;
 
 	mock().expectOneCall("esp_http_client_init")
-		.withStringParameter("url", "https://ingest.libmcu.org/v1")
+		.withStringParameter("url", "https://rx.pulse.libmcu.org/v1")
 		.withParameter("is_async", (int)false)
 		.ignoreOtherParameters()
 		.andReturnValue(handle);
@@ -676,11 +699,11 @@ TEST(PulseTransportHttpsEspIdf, ShouldReturnIoWhenCleanupFailsAfterSuccess)
 			pulse_transport_transmit(payload, sizeof(payload), &g_report_ctx));
 }
 
-TEST(PulseTransportHttpsEspIdf, ShouldSendAuthorizationHeaderWhenTokenProvided)
+TEST(PulseTransportHttpsEspIdf, ShouldSendPskIdentityHeaderWhenTokenProvided)
 {
 	static const uint8_t payload[] = { 0xA1, 0x01, 0x18, 0x64 };
 	void *handle = (void *)0x1234;
-	g_report_ctx.conf.token = "k7Dj2mXpRvN8qL5w";
+	g_report_ctx.conf.token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 	mock().expectOneCall("esp_http_client_init").ignoreOtherParameters()
 		.andReturnValue(handle);
@@ -693,8 +716,20 @@ TEST(PulseTransportHttpsEspIdf, ShouldSendAuthorizationHeaderWhenTokenProvided)
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_header")
 		.withPointerParameter("client", handle)
-		.withStringParameter("key", "Authorization")
-		.withStringParameter("value", "Bearer k7Dj2mXpRvN8qL5w")
+		.withStringParameter("key", "X-PSK-Identity")
+		.withStringParameter("value", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+		.andReturnValue((int)ESP_OK);
+	mock().expectOneCall("esp_http_client_set_header")
+		.withStringParameter("key", "X-PSK-Proof")
+		.ignoreOtherParameters()
+		.andReturnValue((int)ESP_OK);
+	mock().expectOneCall("esp_http_client_set_header")
+		.withStringParameter("key", "X-PSK-Timestamp")
+		.ignoreOtherParameters()
+		.andReturnValue((int)ESP_OK);
+	mock().expectOneCall("esp_http_client_set_header")
+		.withStringParameter("key", "X-PSK-Nonce")
+		.ignoreOtherParameters()
 		.andReturnValue((int)ESP_OK);
 	mock().expectOneCall("esp_http_client_set_post_field")
 		.ignoreOtherParameters()

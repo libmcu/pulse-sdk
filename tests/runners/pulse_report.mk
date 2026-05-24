@@ -16,8 +16,10 @@ include $(CBOR_ROOT)/cbor.mk
 
 SRC_FILES = \
 	../src/pulse.c \
+	../src/pulse_auth.c \
 	../src/pulse_codec.c \
 	$(CBOR_SRCS) \
+	$(LIBMCU_ROOT)/modules/common/src/base64.c \
 	$(LIBMCU_ROOT)/modules/metrics/src/metrics.c \
 
 TEST_SRC_FILES = \

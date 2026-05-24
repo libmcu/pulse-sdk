@@ -14,6 +14,7 @@ static struct {
 	psa_status_t result;
 	psa_status_t init_result;
 	uint8_t digest[32];
+	uint8_t random[32];
 	uint8_t last_input[256];
 	size_t last_input_len;
 } g_state;
@@ -25,6 +26,7 @@ extern "C" void psa_crypto_mock_reset(void)
 	memset(&g_state, 0, sizeof(g_state));
 	for (i = 0u; i < 32u; i++) {
 		g_state.digest[i] = (uint8_t)i;
+		g_state.random[i] = (uint8_t)(0xa0u + i);
 	}
 }
 
@@ -84,4 +86,20 @@ extern "C" psa_status_t psa_hash_compute(psa_algorithm_t alg,
 	}
 
 	return g_state.result;
+}
+
+extern "C" psa_status_t psa_generate_random(uint8_t *output, size_t output_size)
+{
+	if (g_state.result != PSA_SUCCESS) {
+		return g_state.result;
+	}
+
+	if (output != NULL && output_size > 0u) {
+		if (output_size > sizeof(g_state.random)) {
+			output_size = sizeof(g_state.random);
+		}
+		memcpy(output, g_state.random, output_size);
+	}
+
+	return PSA_SUCCESS;
 }

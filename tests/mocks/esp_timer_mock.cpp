@@ -14,6 +14,11 @@ extern "C" int64_t esp_timer_get_time(void)
 	return now;
 }
 
+extern "C" uint64_t metrics_get_unix_timestamp(void)
+{
+	return 1234u;
+}
+
 extern "C" void esp_timer_mock_reset(void)
 {
 	g_time_us = 0;

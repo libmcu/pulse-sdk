@@ -7,6 +7,7 @@ extern "C" {
 #include <string.h>
 
 #include "curl/curl.h"
+#include "openssl/sha.h"
 
 #include "pulse/pulse.h"
 #include "pulse/pulse_internal.h"
@@ -15,6 +16,8 @@ extern "C" {
 static struct pulse_report_ctx g_report_ctx;
 static char g_response_text[8192];
 static size_t g_response_len;
+
+#define VALID_TOKEN "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
 static void on_response(const void *data, size_t datasize, void *ctx)
 {
@@ -35,6 +38,8 @@ TEST_GROUP(PulseTransportHttpsLinux)
 		memset(g_response_text, 0, sizeof(g_response_text));
 		g_response_len = 0u;
 		curl_mock_reset();
+		openssl_mock_reset();
+		g_report_ctx.conf.token = VALID_TOKEN;
 		pulse_transport_cancel();
 	}
 
@@ -54,6 +59,16 @@ TEST(PulseTransportHttpsLinux, ShouldReturnInvalidArgumentWhenDataSizeIsZero)
 	static const uint8_t payload[] = { 0x01 };
 
 	CHECK_EQUAL(-EINVAL, pulse_transport_transmit(payload, 0u, &g_report_ctx));
+}
+
+TEST(PulseTransportHttpsLinux, ShouldReturnInvalidArgumentWhenTokenMissing)
+{
+	static const uint8_t payload[] = { 0x01 };
+
+	g_report_ctx.conf.token = NULL;
+
+	CHECK_EQUAL(-EINVAL,
+			pulse_transport_transmit(payload, sizeof(payload), &g_report_ctx));
 }
 
 TEST(PulseTransportHttpsLinux, ShouldReturnOverflowWhenPayloadExceedsCurlRange)
@@ -102,13 +117,13 @@ TEST(PulseTransportHttpsLinux, ShouldConfigureCurlRequestFromReportContext)
 	static const uint8_t payload[] = { 0x0a, 0x0b, 0x0c };
 	struct curl_slist *headers;
 
-	g_report_ctx.conf.token = "test-token";
+	g_report_ctx.conf.token = VALID_TOKEN;
 	g_report_ctx.conf.transmit_timeout_ms = 1234u;
 	curl_mock_set_response_code(202);
 
 	CHECK_EQUAL(0,
 			pulse_transport_transmit(payload, sizeof(payload), &g_report_ctx));
-	STRCMP_EQUAL("https://ingest.libmcu.org/v1", curl_mock_last_url());
+	STRCMP_EQUAL("https://rx.pulse.libmcu.org/v1", curl_mock_last_url());
 	CHECK_EQUAL(1234, curl_mock_last_timeout_ms());
 	CHECK_EQUAL(1, curl_mock_last_post_enabled());
 	CHECK_EQUAL(1, curl_mock_last_nosignal());
@@ -121,14 +136,18 @@ TEST(PulseTransportHttpsLinux, ShouldConfigureCurlRequestFromReportContext)
 	CHECK(headers != NULL);
 	STRCMP_EQUAL("Content-Type: application/cbor", headers->data);
 	CHECK(headers->next != NULL);
-	STRCMP_EQUAL("Authorization: Bearer test-token", headers->next->data);
-	CHECK(headers->next->next == NULL);
+	STRCMP_EQUAL("X-PSK-Identity: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+			headers->next->data);
+	CHECK(headers->next->next != NULL);
+	CHECK(headers->next->next->next != NULL);
+	CHECK(headers->next->next->next->next != NULL);
+	CHECK(headers->next->next->next->next->next == NULL);
 	CHECK_EQUAL(1, curl_mock_cleanup_call_count());
 	CHECK_EQUAL(1, curl_mock_global_init_call_count());
 	CHECK_EQUAL(1, curl_mock_global_cleanup_call_count());
 }
 
-TEST(PulseTransportHttpsLinux, ShouldReturnOverflowWhenAuthorizationHeaderExceedsLimit)
+TEST(PulseTransportHttpsLinux, ShouldReturnInvalidArgumentWhenTokenPackageIsMalformed)
 {
 	static const uint8_t payload[] = { 0x01 };
 	static const char token[] =
@@ -141,7 +160,7 @@ TEST(PulseTransportHttpsLinux, ShouldReturnOverflowWhenAuthorizationHeaderExceed
 
 	g_report_ctx.conf.token = token;
 
-	CHECK_EQUAL(-EOVERFLOW,
+	CHECK_EQUAL(-EINVAL,
 			pulse_transport_transmit(payload, sizeof(payload), &g_report_ctx));
 	CHECK_EQUAL(1, curl_mock_cleanup_call_count());
 	CHECK_EQUAL(1, curl_mock_global_init_call_count());

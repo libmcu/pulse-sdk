@@ -20,7 +20,7 @@ static uint8_t transmitted_payload[1024];
 static size_t transmitted_payload_len;
 static const struct pulse_report_ctx *last_transmit_ctx;
 
-#define TEST_TOKEN "test-token"
+#define TEST_TOKEN "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 #define TEST_SERIAL "device-serial"
 #define TEST_VERSION "1.0.0"
 
@@ -623,7 +623,7 @@ TEST(PulseReport, ShouldReturnInvalidArgumentWhenTokenUpdateCalledWithNull)
 
 TEST(PulseReport, ShouldAllowTokenRotationAfterInit)
 {
-	CHECK_EQUAL(PULSE_STATUS_OK, pulse_update_token("rotated-token"));
+	CHECK_EQUAL(PULSE_STATUS_OK, pulse_update_token("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"));
 
 	mock().expectOneCall("pulse_transport_transmit")
 		.ignoreOtherParameters()
@@ -633,7 +633,7 @@ TEST(PulseReport, ShouldAllowTokenRotationAfterInit)
 	CHECK_EQUAL(PULSE_STATUS_OK, pulse_report());
 
 	CHECK_TRUE(last_transmit_ctx != NULL);
-	STRCMP_EQUAL("rotated-token", last_transmit_ctx->conf.token);
+	STRCMP_EQUAL("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", last_transmit_ctx->conf.token);
 }
 
 TEST(PulseReport, ShouldClearResponseHandlerWhenReinitialized)
