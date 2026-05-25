@@ -24,7 +24,7 @@ extern "C" {
  * base64url("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA") = 32 zero bytes
  * 43자 base64url 문자열, 스펙 §5.2의 유효한 토큰 형식에 해당함.
  */
-#define VALID_TOKEN	"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+#define VALID_TOKEN	"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 #define VALID_TOKEN_PSK_LEN	32u
 
 static struct pulse_report_ctx g_ctx;
@@ -175,17 +175,6 @@ TEST(PulseTransportCoapsEspIdf,
 			pulse_transport_transmit(payload, sizeof(payload), &g_ctx));
 }
 
-TEST(PulseTransportCoapsEspIdf, ShouldReturnIoErrorWhenSha256Fails)
-{
-	static const uint8_t payload[] = { 0x01 };
-
-	g_ctx.conf.token = VALID_TOKEN;
-	psa_crypto_mock_set_result(PSA_ERROR_GENERIC_ERROR);
-
-	CHECK_EQUAL(-EIO,
-			pulse_transport_transmit(payload, sizeof(payload), &g_ctx));
-}
-
 TEST(PulseTransportCoapsEspIdf, ShouldReturnNoMemoryWhenContextCreationFails)
 {
 	static const uint8_t payload[] = { 0x01 };
@@ -236,8 +225,8 @@ TEST(PulseTransportCoapsEspIdf,
 	CHECK_EQUAL(0,
 			pulse_transport_transmit(payload, sizeof(payload), &g_ctx));
 
-	STRCMP_EQUAL("ingest.libmcu.org", coap_mock_last_client_sni());
-	STRCMP_EQUAL("000102030405060708090a0b0c0d0e0f",
+	STRCMP_EQUAL("rx.pulse.libmcu.org", coap_mock_last_client_sni());
+	STRCMP_EQUAL("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 			coap_mock_last_psk_identity());
 	/* PSK = base64url_decode(token) = 32 zero bytes (스펙 §5.2) */
 	CHECK_EQUAL((int)VALID_TOKEN_PSK_LEN, (int)coap_mock_last_psk_key_len());
@@ -248,21 +237,6 @@ TEST(PulseTransportCoapsEspIdf,
 	CHECK_EQUAL(5000, (int)coap_mock_last_timeout_ms());
 	CHECK_EQUAL((int)sizeof(payload), (int)coap_mock_last_payload_len());
 	MEMCMP_EQUAL(payload, coap_mock_last_payload_data(), sizeof(payload));
-}
-
-TEST(PulseTransportCoapsEspIdf,
-		ShouldPassRawTokenStringAsSha256InputForIdentityDerivation)
-{
-	static const uint8_t payload[] = { 0x01 };
-
-	g_ctx.conf.token = VALID_TOKEN;
-
-	pulse_transport_transmit(payload, sizeof(payload), &g_ctx);
-
-	CHECK_EQUAL(strlen(VALID_TOKEN),
-			(int)psa_crypto_mock_last_input_len());
-	MEMCMP_EQUAL(VALID_TOKEN, psa_crypto_mock_last_input(),
-			strlen(VALID_TOKEN));
 }
 
 TEST(PulseTransportCoapsEspIdf,

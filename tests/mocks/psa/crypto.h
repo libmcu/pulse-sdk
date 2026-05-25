@@ -29,6 +29,7 @@ psa_status_t psa_hash_compute(psa_algorithm_t alg,
 		const uint8_t *input, size_t input_length,
 		uint8_t *hash, size_t hash_size,
 		size_t *hash_length);
+psa_status_t psa_generate_random(uint8_t *output, size_t output_size);
 
 void psa_crypto_mock_reset(void);
 void psa_crypto_mock_set_result(psa_status_t result);

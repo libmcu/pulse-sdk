@@ -36,6 +36,7 @@ include $(CBOR_ROOT)/cbor.mk
 
 PULSE_CORE_SRCS := \
 	$(PULSE_ROOT)/src/pulse.c \
+	$(PULSE_ROOT)/src/pulse_auth.c \
 	$(PULSE_ROOT)/src/pulse_codec.c \
 	$(PULSE_ROOT)/ports/baremetal/pulse_overrides.c \
 	$(PULSE_ROOT)/ports/baremetal/pulse_transport_https.c
@@ -47,11 +48,13 @@ PULSE_CBOR_SRCS := $(CBOR_SRCS)
 # sources are collected automatically only when LIBMCU_ROOT resolves to the
 # bundled external/libmcu path. When an external LIBMCU_ROOT is supplied, the
 # caller must manually add the following libmcu sources to the build:
+#   $(LIBMCU_ROOT)/modules/common/src/base64.c
 #   $(LIBMCU_ROOT)/modules/metrics/src/metrics.c
 #   $(LIBMCU_ROOT)/modules/metrics/src/metricfs.c
 #   $(LIBMCU_ROOT)/modules/common/src/assert.c
 ifeq ($(realpath $(LIBMCU_ROOT)),$(realpath $(PULSE_ROOT)/external/libmcu))
 	PULSE_CORE_SRCS += $(LIBMCU_ROOT)/modules/common/src/assert.c
+	PULSE_CORE_SRCS += $(LIBMCU_ROOT)/modules/common/src/base64.c
 	PULSE_CORE_SRCS += $(LIBMCU_ROOT)/modules/metrics/src/metrics.c
 	PULSE_CORE_SRCS += $(LIBMCU_ROOT)/modules/metrics/src/metricfs.c
 endif

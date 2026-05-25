@@ -8,6 +8,7 @@ endif
 
 SRC_FILES = \
 	../ports/zephyr/pulse_transport_coaps.c \
+	../src/pulse_auth.c \
 	$(LIBMCU_ROOT)/modules/common/src/base64.c \
 
 TEST_SRC_FILES = \

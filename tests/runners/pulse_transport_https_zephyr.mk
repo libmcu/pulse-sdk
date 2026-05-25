@@ -8,11 +8,14 @@ endif
 
 SRC_FILES = \
 	../ports/zephyr/pulse_transport_https.c \
+	../src/pulse_auth.c \
+	$(LIBMCU_ROOT)/modules/common/src/base64.c \
 
 TEST_SRC_FILES = \
 	src/pulse_transport_https_zephyr_test.cpp \
 	src/test_all.cpp \
 	mocks/zephyr_mock.cpp \
+	mocks/psa_crypto_mock.cpp \
 
 INCLUDE_DIRS = \
 	$(CPPUTEST_HOME)/include \

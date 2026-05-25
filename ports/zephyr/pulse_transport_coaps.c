@@ -14,14 +14,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <psa/crypto.h>
-
 #include <zephyr/kernel.h>
 #include <zephyr/net/coap.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net/tls_credentials.h>
-
-#include "libmcu/base64.h"
 
 #if !defined(PULSE_WARN)
 #define PULSE_WARN(...)
@@ -33,9 +29,6 @@
 #define PULSE_COAPS_TIMEOUT_MS_DEFAULT	15000u
 #define PULSE_COAPS_RESPONSE_BUFSIZE	4096u
 #define PULSE_COAPS_REQUEST_OVERHEAD	64u
-#define PULSE_PSK_IDENTITY_HEX_LEN	32u
-#define PULSE_PSK_IDENTITY_BUFSIZE	(PULSE_PSK_IDENTITY_HEX_LEN + 1u)
-#define PULSE_PSK_KEY_LEN		32u
 #define PULSE_DTLS_SEC_TAG		42
 #define PULSE_COAP_CIPHERSUITE_COUNT	3u
 
@@ -118,64 +111,15 @@ static bool has_session_timed_out(int64_t start_ms, int32_t timeout_ms)
 	return (k_uptime_get() - start_ms) >= (int64_t)timeout_ms;
 }
 
-static int compute_psk_identity(char buf[static PULSE_PSK_IDENTITY_BUFSIZE],
-		const char *token)
-{
-	static const char HEX[] = "0123456789abcdef";
-	uint8_t digest[PULSE_PSK_KEY_LEN];
-	size_t digest_len = 0u;
-	size_t i;
-
-	if (token == NULL) {
-		return -EINVAL;
-	}
-
-	if (psa_crypto_init() != PSA_SUCCESS) {
-		return -EIO;
-	}
-
-	if (psa_hash_compute(PSA_ALG_SHA_256,
-			(const uint8_t *)token, strlen(token),
-			digest, sizeof(digest), &digest_len) != PSA_SUCCESS) {
-		return -EIO;
-	}
-
-	if (digest_len != sizeof(digest)) {
-		return -EIO;
-	}
-
-	for (i = 0u; i < PULSE_PSK_IDENTITY_HEX_LEN / 2u; i++) {
-		buf[i * 2u] = HEX[(digest[i] >> 4) & 0x0fu];
-		buf[i * 2u + 1u] = HEX[digest[i] & 0x0fu];
-	}
-	buf[PULSE_PSK_IDENTITY_HEX_LEN] = '\0';
-
-	return 0;
-}
-
-static int decode_psk(uint8_t key[static PULSE_PSK_KEY_LEN], const char *token)
-{
-	if (token == NULL) {
-		return -EINVAL;
-	}
-
-	if (lm_base64url_decode(key, PULSE_PSK_KEY_LEN,
-			token, strlen(token)) != PULSE_PSK_KEY_LEN) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
 static int register_psk_credentials(coaps_session_t *s, const char *identity,
-		const uint8_t *psk, size_t psk_len)
+		size_t identity_len, const uint8_t *psk, size_t psk_len)
 {
 	int ret;
 
 	cleanup_credentials(s);
 
 	ret = tls_credential_add(PULSE_DTLS_SEC_TAG, TLS_CREDENTIAL_PSK_ID,
-			identity, strlen(identity));
+			identity, identity_len);
 	if (ret < 0) {
 		return ret;
 	}
@@ -485,8 +429,8 @@ static int receive_response(coaps_session_t *s, int timeout_ms, bool *ready)
 static int start_session(coaps_session_t *s, const void *data, size_t datasize,
 		const struct pulse_report_ctx *rctx, bool async)
 {
-	char identity[PULSE_PSK_IDENTITY_BUFSIZE];
-	uint8_t psk[PULSE_PSK_KEY_LEN];
+	struct pulse_auth_package auth;
+	uint8_t psk[PULSE_AUTH_RAW_LEN];
 	uint8_t *request_buf = NULL;
 	uint16_t request_bufsize = 0u;
 	size_t request_len = 0u;
@@ -496,19 +440,15 @@ static int start_session(coaps_session_t *s, const void *data, size_t datasize,
 	reset_response(&s->response);
 	s->rctx = rctx;
 
-	ret = compute_psk_identity(identity, rctx->conf.token);
-	if (ret < 0) {
-		PULSE_ERROR("psk identity failed: err=%d", ret);
-		goto out;
-	}
-
-	ret = decode_psk(psk, rctx->conf.token);
-	if (ret < 0) {
+	if (!pulse_auth_parse_package(rctx->conf.token, &auth)
+			|| pulse_auth_decode_psk(psk, &auth) != 0) {
+		ret = -EINVAL;
 		PULSE_ERROR("psk decode failed: err=%d", ret);
 		goto out;
 	}
 
-	ret = register_psk_credentials(s, identity, psk, sizeof(psk));
+	ret = register_psk_credentials(s, auth.identity, auth.identity_len,
+			psk, sizeof(psk));
 	if (ret < 0) {
 		PULSE_ERROR("coaps credential add failed: err=%d", ret);
 		goto out;

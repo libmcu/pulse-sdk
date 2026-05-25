@@ -12,10 +12,11 @@
 
 typedef int32_t esp_err_t;
 
-#define ESP_OK			0
-#define ESP_FAIL		-1
-#define ESP_ERR_TIMEOUT		-2
-#define ESP_ERR_HTTP_EAGAIN	-3
+#define ESP_OK				0
+#define ESP_FAIL			-1
+#define ESP_ERR_TIMEOUT			-2
+#define ESP_ERR_HTTP_EAGAIN		-3
+#define ESP_ERR_INVALID_ARG		-4
 
 typedef enum {
 	HTTP_METHOD_GET = 0,

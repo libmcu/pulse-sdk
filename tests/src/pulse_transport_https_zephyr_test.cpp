@@ -20,6 +20,8 @@ extern "C" {
 #include "pulse/pulse_internal.h"
 }
 
+#define VALID_TOKEN "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
 static struct pulse_report_ctx g_ctx;
 
 #define CHECK_TRANSMIT_EQ(expected, payload, datasize, ctx) \
@@ -77,6 +79,7 @@ TEST_GROUP(PulseTransportHttpsZephyr)
 		zephyr_http_mock_reset();
 		zephyr_socket_mock_set_addrinfo_count(1u);
 		mock().ignoreOtherCalls();
+		g_ctx.conf.token = VALID_TOKEN;
 		pulse_transport_cancel();
 		mock().clear();
 	}
@@ -125,7 +128,7 @@ TEST(PulseTransportHttpsZephyr, ShouldReturnNotSupportedWhenAsyncTransportReques
 	CHECK_TRANSMIT_EQ(-ENOTSUP, payload, sizeof(payload), &g_ctx);
 }
 
-TEST(PulseTransportHttpsZephyr, ShouldReturnOverflowWhenTokenTooLong)
+TEST(PulseTransportHttpsZephyr, ShouldReturnInvalidArgumentWhenTokenTooLong)
 {
 	static const uint8_t payload[] = { 0x01 };
 	static char long_token[250];
@@ -134,7 +137,7 @@ TEST(PulseTransportHttpsZephyr, ShouldReturnOverflowWhenTokenTooLong)
 	long_token[sizeof(long_token) - 1u] = '\0';
 	g_ctx.conf.token = long_token;
 
-	CHECK_TRANSMIT_EQ(-EOVERFLOW, payload, sizeof(payload), &g_ctx);
+	CHECK_TRANSMIT_EQ(-EINVAL, payload, sizeof(payload), &g_ctx);
 }
 
 TEST(PulseTransportHttpsZephyr, ShouldReturnHostUnreachableWhenDnsResolutionFails)
@@ -461,11 +464,11 @@ TEST(PulseTransportHttpsZephyr, ShouldNotCallResponseHandlerWhenResponseBodyIsEm
 	CHECK_TRANSMIT_EQ(0, payload, sizeof(payload), &g_ctx);
 }
 
-TEST(PulseTransportHttpsZephyr, ShouldSendAuthorizationHeaderWhenTokenProvided)
+TEST(PulseTransportHttpsZephyr, ShouldSendPskIdentityHeaderWhenTokenProvided)
 {
 	static const uint8_t payload[] = { 0x01 };
 
-	g_ctx.conf.token = "test-token";
+	g_ctx.conf.token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 	expect_happy_path(202);
 
@@ -483,15 +486,18 @@ TEST(PulseTransportHttpsZephyr, ShouldUseConfiguredTransmitTimeout)
 	CHECK_TRANSMIT_EQ(0, payload, sizeof(payload), &g_ctx);
 }
 
-TEST(PulseTransportHttpsZephyr, ShouldSucceedWithDefaultsWhenReportContextIsNull)
+TEST(PulseTransportHttpsZephyr, ShouldReturnInvalidArgumentWhenTokenMissing)
 {
 	static const uint8_t payload[] = { 0x01 };
 
-	expect_connect_sequence(42);
-	zephyr_http_mock_set_response(200u, NULL, 0u);
-	mock().expectOneCall("http_client_req").andReturnValue(0);
-	mock().expectOneCall("zsock_close");
-	mock().expectOneCall("zsock_freeaddrinfo");
+	g_ctx.conf.token = NULL;
 
-	CHECK_TRANSMIT_EQ(0, payload, sizeof(payload), NULL);
+	CHECK_TRANSMIT_EQ(-EINVAL, payload, sizeof(payload), &g_ctx);
+}
+
+TEST(PulseTransportHttpsZephyr, ShouldReturnInvalidArgumentWhenReportContextIsNull)
+{
+	static const uint8_t payload[] = { 0x01 };
+
+	CHECK_TRANSMIT_EQ(-EINVAL, payload, sizeof(payload), NULL);
 }

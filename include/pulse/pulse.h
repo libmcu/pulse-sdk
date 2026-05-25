@@ -16,9 +16,12 @@ extern "C" {
 #include "libmcu/metrics.h"
 #include "libmcu/metricfs.h"
 
-/* 256-bit token encoded in URL-safe Base64, excluding null terminator. */
-#define PULSE_TOKEN_LEN			43U
-/* Buffer size required to hold the authentication token including null terminator. */
+/* Product credential package: base64url(identity32) '.' base64url(psk32). */
+#define PULSE_CREDENTIAL_IDENTITY_LEN	43U
+#define PULSE_CREDENTIAL_PSK_LEN		43U
+#define PULSE_TOKEN_LEN			(PULSE_CREDENTIAL_IDENTITY_LEN + 1U + \
+						PULSE_CREDENTIAL_PSK_LEN)
+/* Buffer size required to hold the credential package including null terminator. */
 #define PULSE_TOKEN_BUFSIZE		(PULSE_TOKEN_LEN + 1U)
 
 typedef enum {
@@ -77,7 +80,8 @@ typedef void (*pulse_prepare_handler_t)(void *ctx);
 
 struct pulse {
 	/**
-	 * Pointer to a null-terminated authentication token string.
+	 * Pointer to a null-terminated authentication credential package.
+	 * The package format is "<base64url(identity32)>.<base64url(psk32)>".
 	 *
 	 * Ownership: the caller retains ownership. The SDK stores this pointer
 	 * as-is and never copies or frees it. The pointed-to buffer MUST remain
@@ -85,7 +89,7 @@ struct pulse {
 	 * (i.e. from pulse_init() until the module is no longer used).
 	 * A static or global buffer is the recommended storage class.
 	 *
-	 * Length: must not exceed PULSE_TOKEN_LEN characters (excluding null
+	 * Length: must be PULSE_TOKEN_LEN characters (excluding null
 	 * terminator). pulse_update_token() enforces this limit and returns
 	 * PULSE_STATUS_INVALID_ARGUMENT on violation.
 	 *
@@ -125,15 +129,15 @@ struct pulse {
 pulse_status_t pulse_init(struct pulse *pulse);
 
 /**
- * @brief Update the authentication token after initialization.
+ * @brief Update the authentication credential package after initialization.
  *
  * The token pointer must remain valid for the lifetime of the module.
- * Use this to rotate or replace the token after initialization.
+ * Use this to rotate or replace the credential package after initialization.
  *
- * @param[in] token Non-NULL pointer to the authentication token string.
+ * @param[in] token Non-NULL pointer to the authentication credential package.
  *                  The pointer is borrowed: the buffer must remain valid
  *                  and unmodified until the pulse module is no longer used.
- *                  Use a static or global buffer. Length must not exceed
+ *                  Use a static or global buffer. Length must be
  *                  PULSE_TOKEN_LEN characters (excluding null terminator).
  * @return PULSE_STATUS_OK on success.
  * @return PULSE_STATUS_INVALID_ARGUMENT if @p token is NULL

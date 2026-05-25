@@ -37,7 +37,7 @@ int main(void)
 	memset(&loopback, 0, sizeof(loopback));
 
 	struct pulse conf = {
-		.token = "example-token",
+		.token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 		.serial_number = "baremetal-device-1",
 		.software_version = "1.0.0",
 	};

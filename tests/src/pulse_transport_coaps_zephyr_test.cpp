@@ -25,7 +25,7 @@ extern "C" {
 #include "pulse/pulse_internal.h"
 }
 
-#define VALID_TOKEN		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+#define VALID_TOKEN	"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 #define VALID_TOKEN_PSK_LEN	32u
 
 static struct pulse_report_ctx g_ctx;
@@ -114,28 +114,6 @@ TEST(PulseTransportCoapsZephyr,
 			pulse_transport_transmit(payload, sizeof(payload), &g_ctx));
 }
 
-TEST(PulseTransportCoapsZephyr, ShouldReturnIoErrorWhenSha256Fails)
-{
-	static const uint8_t payload[] = { 0x01 };
-
-	g_ctx.conf.token = VALID_TOKEN;
-	psa_crypto_mock_set_result(PSA_ERROR_GENERIC_ERROR);
-
-	CHECK_EQUAL(-EIO,
-			pulse_transport_transmit(payload, sizeof(payload), &g_ctx));
-}
-
-TEST(PulseTransportCoapsZephyr, ShouldReturnIoErrorWhenPsaCryptoInitFails)
-{
-	static const uint8_t payload[] = { 0x01 };
-
-	g_ctx.conf.token = VALID_TOKEN;
-	psa_crypto_mock_set_init_result(PSA_ERROR_GENERIC_ERROR);
-
-	CHECK_EQUAL(-EIO,
-			pulse_transport_transmit(payload, sizeof(payload), &g_ctx));
-}
-
 TEST(PulseTransportCoapsZephyr, ShouldReturnHostUnreachableWhenDnsFails)
 {
 	static const uint8_t payload[] = { 0x01 };
@@ -169,7 +147,7 @@ TEST(PulseTransportCoapsZephyr,
 	CHECK_EQUAL((int)VALID_TOKEN_PSK_LEN,
 			(int)zephyr_tls_mock_last_psk_len());
 	MEMCMP_EQUAL(expected_psk, zephyr_tls_mock_last_psk(), VALID_TOKEN_PSK_LEN);
-	STRCMP_EQUAL("000102030405060708090a0b0c0d0e0f",
+	STRCMP_EQUAL("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 			zephyr_tls_mock_last_psk_id());
 	CHECK_EQUAL(42, (int)zephyr_tls_mock_last_psk_tag());
 	CHECK_EQUAL(42, (int)zephyr_tls_mock_last_psk_id_tag());
@@ -181,10 +159,6 @@ TEST(PulseTransportCoapsZephyr,
 	CHECK_EQUAL((int)sizeof(payload),
 			(int)zephyr_coap_mock_last_payload_len());
 	MEMCMP_EQUAL(payload, zephyr_coap_mock_last_payload(), sizeof(payload));
-	CHECK_EQUAL(strlen(VALID_TOKEN),
-			(int)psa_crypto_mock_last_input_len());
-	MEMCMP_EQUAL(VALID_TOKEN, psa_crypto_mock_last_input(),
-			strlen(VALID_TOKEN));
 	CHECK_EQUAL((int)sizeof(response), (int)g_response_len);
 	MEMCMP_EQUAL(response, g_response_buf, sizeof(response));
 }

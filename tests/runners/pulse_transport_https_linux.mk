@@ -8,11 +8,14 @@ endif
 
 SRC_FILES = \
 	../ports/linux/pulse_transport_https.c \
+	../src/pulse_auth.c \
+	$(LIBMCU_ROOT)/modules/common/src/base64.c \
 
 TEST_SRC_FILES = \
 	src/pulse_transport_https_linux_test.cpp \
 	src/test_all.cpp \
 	mocks/curl_mock.cpp \
+	mocks/openssl_mock.cpp \
 
 INCLUDE_DIRS = \
 	$(CPPUTEST_HOME)/include \
