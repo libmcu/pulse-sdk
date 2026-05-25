@@ -560,12 +560,57 @@ TEST(PulseReport, ShouldReturnInvalidArgumentWhenInitCalledWithTooLongToken)
 	CHECK_EQUAL(PULSE_STATUS_INVALID_ARGUMENT, pulse_init(&conf));
 }
 
-TEST(PulseReport, ShouldReturnInvalidArgumentWhenInitCalledWithoutToken)
+TEST(PulseReport, ShouldAllowInitWithoutTokenAndUseRuntimeTokenUpdate)
 {
+	static const char runtime_token[] =
+		"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB."
+		"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
 	struct pulse conf = make_pulse_conf();
 	conf.token = NULL;
 
-	CHECK_EQUAL(PULSE_STATUS_INVALID_ARGUMENT, pulse_init(&conf));
+	CHECK_EQUAL(PULSE_STATUS_OK, pulse_init(&conf));
+	CHECK_EQUAL(PULSE_STATUS_OK, pulse_update_token(runtime_token));
+
+	mock().expectOneCall("pulse_transport_transmit")
+		.ignoreOtherParameters()
+		.andReturnValue(0);
+
+	metrics_set(PulseMetric, METRICS_VALUE(1));
+	CHECK_EQUAL(PULSE_STATUS_OK, pulse_report());
+
+	CHECK_TRUE(last_transmit_ctx != NULL);
+	STRCMP_EQUAL(runtime_token, last_transmit_ctx->conf.token);
+}
+
+TEST(PulseReport, ShouldRejectReportWithoutRuntimeTokenAndKeepState)
+{
+	static const char runtime_token[] =
+		"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB."
+		"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+	struct pulse conf = make_pulse_conf();
+	conf.token = NULL;
+	conf.mfs = (struct metricfs *)(uintptr_t)1;
+
+	CHECK_EQUAL(PULSE_STATUS_OK, pulse_init(&conf));
+	CHECK_EQUAL(PULSE_STATUS_OK,
+			pulse_set_prepare_handler(prepare_handler, &conf));
+
+	fake_timestamp = 10u;
+	metrics_set(PulseMetric, METRICS_VALUE(5));
+	CHECK_EQUAL(PULSE_STATUS_INVALID_ARGUMENT, pulse_report());
+	CHECK_EQUAL(0u, prepare_handler_calls);
+	CHECK_EQUAL(0u, metricfs_count(conf.mfs));
+
+	CHECK_EQUAL(PULSE_STATUS_OK, pulse_update_token(runtime_token));
+	mock().expectOneCall("pulse_transport_transmit")
+		.ignoreOtherParameters()
+		.andReturnValue(0);
+
+	CHECK_EQUAL(PULSE_STATUS_OK, pulse_report());
+	CHECK_EQUAL(1u, prepare_handler_calls);
+	assert_envelope_payload_with_window(transmitted_payload,
+			transmitted_payload_len,
+			10u, 0u, 10u, true, 5, false, 0u);
 }
 
 TEST(PulseReport, ShouldReturnInvalidArgumentWhenInitCalledWithoutSerialNumber)
@@ -603,7 +648,7 @@ TEST(PulseReport, ShouldReturnInvalidArgumentWhenInitCalledWithEmptySoftwareVers
 TEST(PulseReport, ShouldKeepPreviousInitWhenRejectedInitConfigProvided)
 {
 	struct pulse conf = make_pulse_conf();
-	conf.token = NULL;
+	conf.serial_number = NULL;
 
 	CHECK_EQUAL(PULSE_STATUS_INVALID_ARGUMENT, pulse_init(&conf));
 

@@ -850,7 +850,7 @@ static pulse_status_t check_live_report_interval(uint64_t now)
 
 pulse_status_t pulse_report(void)
 {
-	if (!is_initialized()) {
+	if (!is_initialized() || m.conf.token == NULL) {
 		return PULSE_STATUS_INVALID_ARGUMENT;
 	}
 
@@ -930,7 +930,8 @@ pulse_status_t pulse_init(struct pulse *pulse)
 		return PULSE_STATUS_INVALID_ARGUMENT;
 	}
 
-	if (!is_token_valid(pulse->token) || !is_metadata_valid(pulse)) {
+	if ((pulse->token != NULL && !is_token_valid(pulse->token))
+			|| !is_metadata_valid(pulse)) {
 		return PULSE_STATUS_INVALID_ARGUMENT;
 	}
 

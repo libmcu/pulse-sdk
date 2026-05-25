@@ -85,15 +85,15 @@ struct pulse {
 	 *
 	 * Ownership: the caller retains ownership. The SDK stores this pointer
 	 * as-is and never copies or frees it. The pointed-to buffer MUST remain
-	 * valid and unmodified for the entire lifetime of the pulse module
-	 * (i.e. from pulse_init() until the module is no longer used).
+	 * valid and unmodified while installed in the pulse module.
 	 * A static or global buffer is the recommended storage class.
 	 *
-	 * Length: must be PULSE_TOKEN_LEN characters (excluding null
-	 * terminator). pulse_update_token() enforces this limit and returns
-	 * PULSE_STATUS_INVALID_ARGUMENT on violation.
+	 * Length: when non-NULL, must be PULSE_TOKEN_LEN characters (excluding
+	 * null terminator). pulse_init() and pulse_update_token() enforce this
+	 * limit and return PULSE_STATUS_INVALID_ARGUMENT on violation.
 	 *
-	 * Required at init time: must be non-NULL and not empty.
+	 * Optional at init time: may be NULL and supplied later via
+	 * pulse_update_token().
 	 */
 	const char *token;
 	struct metricfs *mfs; /**< Optional. Backlog storage backend.
@@ -122,6 +122,8 @@ struct pulse {
  *
  * This function sets up the internal state and resources required for the pulse
  * context to operate. Must be called before using other pulse operations.
+ * The token may be NULL at init time and supplied later with
+ * pulse_update_token().
  *
  * @param[in] pulse Pointer to a pulse context structure to initialize.
  * @return Status code indicating success or failure of initialization.
@@ -131,12 +133,13 @@ pulse_status_t pulse_init(struct pulse *pulse);
 /**
  * @brief Update the authentication credential package after initialization.
  *
- * The token pointer must remain valid for the lifetime of the module.
- * Use this to rotate or replace the credential package after initialization.
+ * Use this to install, rotate, or replace the credential package after
+ * initialization. Each token pointer remains installed until a later successful
+ * pulse_update_token() call replaces it.
  *
  * @param[in] token Non-NULL pointer to the authentication credential package.
  *                  The pointer is borrowed: the buffer must remain valid
- *                  and unmodified until the pulse module is no longer used.
+ *                  and unmodified while installed in the pulse module.
  *                  Use a static or global buffer. Length must be
  *                  PULSE_TOKEN_LEN characters (excluding null terminator).
  * @return PULSE_STATUS_OK on success.
@@ -190,6 +193,8 @@ pulse_status_t pulse_set_prepare_handler(pulse_prepare_handler_t handler,
  * @brief Report the current pulse status or metrics.
  *
  * Not thread-safe. Must not be called concurrently with other pulse APIs.
+ * Returns PULSE_STATUS_INVALID_ARGUMENT without collecting, transmitting, or
+ * mutating report state when no token is installed yet.
  *
  * @return Status code indicating success or failure.
  */
