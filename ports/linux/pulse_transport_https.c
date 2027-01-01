@@ -23,6 +23,7 @@
 #include <unistd.h>
 
 #include "libmcu/metrics.h"
+#include "libmcu/metrics_overrides.h"
 
 #define PULSE_HTTPS_TIMEOUT_MS		60000L
 #define PULSE_HTTPS_BUFFER_SIZE		4096U
