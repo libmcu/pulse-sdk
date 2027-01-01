@@ -18,6 +18,7 @@
 #include <psa/crypto.h>
 
 #include "libmcu/metrics.h"
+#include "libmcu/metrics_overrides.h"
 #include "pulse/pulse.h"
 #include "pulse/pulse_internal.h"
 
